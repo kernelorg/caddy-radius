@@ -33,8 +33,12 @@ HTTP Basic і RADIUS PAP не захищають пароль під час пе
 /app/set caddy-radius environment="caddy:RADIUS_SERVER=192.168.88.1:1812,caddy:RADIUS_SECRET=<secret>,caddy:RADIUS_FILTER_ID=web"
 ```
 
-Застосунок віддає файли з тому `site` на порту 8088. Для всього іншого змінюйте
-Caddyfile у конфігурації застосунку (`caddyfile`).
+Застосунок працює окремим хостом у мосту LAN: отримує власну адресу від DHCP-сервера
+LAN (`/app/print detail`, поле `ip-address`) і віддає файли з тому `site` на порту 80.
+Закріпіть за ним оренду DHCP: User Manager впізнає Caddy за цією адресою. Для всього
+іншого змінюйте Caddyfile у конфігурації застосунку (`caddyfile`).
+
+Застосунок, встановлений раніше, стоїть за NAT; у LAN його переводить `/app/set caddy-radius network=lan`.
 
 ## User Manager
 

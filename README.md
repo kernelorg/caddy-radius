@@ -34,8 +34,12 @@ Install `caddy-radius`, then set the RADIUS server and the secret before startin
 /app/set caddy-radius environment="caddy:RADIUS_SERVER=192.168.88.1:1812,caddy:RADIUS_SECRET=<secret>,caddy:RADIUS_FILTER_ID=web"
 ```
 
-The app serves files from its `site` volume on port 8088. Edit the Caddyfile in
-the app configuration (`caddyfile`) for anything else.
+The app is a separate host on the LAN bridge: it gets its own address from the LAN
+DHCP server (`/app/print detail`, `ip-address`) and serves files from its `site` volume
+on port 80. Make the DHCP lease static, because User Manager identifies Caddy by that
+address. Edit the Caddyfile in the app configuration (`caddyfile`) for anything else.
+
+An app installed earlier runs behind NAT; move it to the LAN with `/app/set caddy-radius network=lan`.
 
 ## User Manager
 

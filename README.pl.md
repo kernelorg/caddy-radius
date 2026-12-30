@@ -33,8 +33,12 @@ Zainstaluj `caddy-radius` i przed uruchomieniem ustaw serwer RADIUS oraz sekret:
 /app/set caddy-radius environment="caddy:RADIUS_SERVER=192.168.88.1:1812,caddy:RADIUS_SECRET=<secret>,caddy:RADIUS_FILTER_ID=web"
 ```
 
-Aplikacja udostępnia pliki z wolumenu `site` na porcie 8088. Do wszystkiego innego
-edytuj Caddyfile w konfiguracji aplikacji (`caddyfile`).
+Aplikacja działa jako osobny host w moście LAN: dostaje własny adres z serwera DHCP
+sieci LAN (`/app/print detail`, pole `ip-address`) i udostępnia pliki z wolumenu `site`
+na porcie 80. Ustaw dzierżawę DHCP jako statyczną, bo User Manager rozpoznaje Caddy po
+tym adresie. Do wszystkiego innego edytuj Caddyfile w konfiguracji aplikacji (`caddyfile`).
+
+Aplikacja zainstalowana wcześniej działa za NAT; do LAN przenosi ją `/app/set caddy-radius network=lan`.
 
 ## User Manager
 
