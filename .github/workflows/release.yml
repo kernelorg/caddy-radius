@@ -1,0 +1,229 @@
+name: Build and release
+
+# Builds ghcr.io/<owner>/caddy-radius for linux/arm64 and linux/amd64 from a Caddy
+# release and publishes a GitHub release with per-arch image tarballs
+# (for /container add file=...).
+#
+#   schedule           daily: if there is a Caddy release we have not built yet,
+#                      build and release it; otherwise do nothing
+#   workflow_dispatch  build a given Caddy version (empty = latest);
+#                      "force" rebuilds and replaces an existing release
+#   push / PR          tests and amd64 smoke test when code or image files change
+#
+# Version scheme: Caddy 2.11.9 -> release v2.11.9, image tags 2.11.9, 2.11, latest.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Caddy version, e.g. 2.11.9 (empty = latest)'
+        required: false
+        default: ''
+      force:
+        description: 'Rebuild and replace the release even if it already exists'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['**.go', 'go.mod', 'go.sum', 'Dockerfile', '.dockerignore', 'Caddyfile', 'test/**', '.github/workflows/release.yml']
+  pull_request:
+    paths: ['**.go', 'go.mod', 'go.sum', 'Dockerfile', '.dockerignore', 'Caddyfile', 'test/**', '.github/workflows/release.yml']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/caddy-radius
+  PLATFORMS: linux/arm64,linux/amd64
+
+jobs:
+  resolve:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      latest: ${{ steps.v.outputs.latest }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          upstream_latest="$(curl -fsS https://proxy.golang.org/github.com/caddyserver/caddy/v2/@latest | jq -r .Version)"
+          upstream_latest="${upstream_latest#v}"
+          version="$(printf '%s' "${INPUT_VERSION:-}" | xargs)"
+          version="${version#v}"
+          version="${version:-$upstream_latest}"
+          if ! printf '%s' "$version" | grep -Eq '^2\.[0-9]+\.[0-9]+$'; then
+            echo "::error::bad version '$version'"; exit 1
+          fi
+
+          publish=false
+          case "$EVENT" in
+            schedule|workflow_dispatch)
+              if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                if [ "$EVENT" = workflow_dispatch ] && [ "$FORCE" = true ]; then
+                  publish=true; echo "release v$version exists, rebuilding (force)"
+                else
+                  echo "release v$version already exists, nothing to do"
+                fi
+              else
+                publish=true
+              fi ;;
+          esac
+          # The official image appears some time after the Caddy release.
+          if ! docker buildx imagetools inspect "docker.io/library/caddy:$version" >/dev/null; then
+            if [ "$EVENT" = schedule ]; then
+              echo "::notice::no caddy:$version image yet, waiting for the next run"; publish=false
+            else
+              echo "::error::image caddy:$version not found"; exit 1
+            fi
+          fi
+          latest=false; [ "$version" = "$upstream_latest" ] && latest=true
+          echo "version=$version publish=$publish latest=$latest"
+          { echo "version=$version"; echo "publish=$publish"; echo "latest=$latest"; } >>"$GITHUB_OUTPUT"
+
+  test:
+    name: Test (amd64)
+    needs: resolve
+    if: needs.resolve.outputs.publish == 'true' || github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Unit tests
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -eux
+          test -z "$(gofmt -l .)"
+          go get "github.com/caddyserver/caddy/v2@v$VERSION"
+          go mod tidy
+          go vet ./...
+          go test ./...
+          git checkout go.mod go.sum
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build amd64 image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: caddy-radius:ci
+          build-args: CADDY_VERSION=${{ needs.resolve.outputs.version }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test with FreeRADIUS
+        run: |
+          docker run --rm caddy-radius:ci caddy version
+          test/smoke.sh caddy-radius:ci
+
+  release:
+    name: Publish image and release
+    needs: [resolve, test]
+    if: needs.resolve.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: tags
+        run: |
+          set -eu
+          tags="$IMAGE:$VERSION"
+          if [ "${{ needs.resolve.outputs.latest }}" = true ]; then
+            tags="$tags,$IMAGE:${VERSION%.*},$IMAGE:latest"
+          fi
+          echo "tags=$tags" >>"$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: CADDY_VERSION=${{ env.VERSION }}
+          # No provenance/SBOM attestations: they show up as "unknown/unknown"
+          # platforms in the manifest list and confuse RouterOS.
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Per-arch tarballs
+        run: |
+          set -eu
+          mkdir -p dist
+          for p in $(echo "$PLATFORMS" | tr ',' ' '); do
+            case "$p" in
+              linux/arm64) a=arm64 ;;
+              linux/amd64) a=x86 ;;   # RouterOS calls amd64 "x86"
+            esac
+            docker buildx build --platform "$p" \
+              --build-arg CADDY_VERSION="$VERSION" \
+              --provenance=false --sbom=false --cache-from type=gha \
+              -t "$IMAGE:$VERSION" \
+              --output "type=docker,dest=dist/caddy-radius-$VERSION-$a.tar" .
+          done
+          (cd dist && sha256sum * >SHA256SUMS)
+          ls -l dist
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          tag="v$VERSION"
+          cat >notes.md <<EOF
+          [Caddy $VERSION](https://github.com/caddyserver/caddy/releases/tag/$tag) with the \`radius_auth\` directive.
+
+          Image: \`$IMAGE:$VERSION\` (linux/arm64, linux/amd64)
+
+          | File | Use |
+          |------|-----|
+          | \`caddy-radius-$VERSION-<arch>.tar\` | \`/container add file=...\` without registry access (arch: arm64, x86) |
+          | \`SHA256SUMS\` | checksums |
+          EOF
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file notes.md
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "Caddy $VERSION with radius_auth" \
+              --notes-file notes.md --target "$GITHUB_SHA" \
+              $( [ "${{ needs.resolve.outputs.latest }}" = true ] || echo --latest=false )
+          fi

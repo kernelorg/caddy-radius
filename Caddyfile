@@ -1,0 +1,12 @@
+# Default configuration of the image: files from /srv for RADIUS users.
+:80 {
+	radius_auth {
+		server {env.RADIUS_SERVER}
+		secret {env.RADIUS_SECRET}
+		require_filter_id {env.RADIUS_FILTER_ID}
+		nas_identifier caddy-radius
+	}
+	root * /srv
+	file_server browse
+	log
+}
