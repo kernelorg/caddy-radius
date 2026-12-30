@@ -38,6 +38,20 @@ LAN (`/app/print detail`, поле `ip-address`) і віддає файли з �
 Закріпіть за ним оренду DHCP: User Manager впізнає Caddy за цією адресою. Для всього
 іншого змінюйте Caddyfile у конфігурації застосунку (`caddyfile`).
 
+Щоб обрати адресу, закріпіть її за `mac-address` інтерфейсу veth (не за
+`container-mac-address`), видаливши інші оренди цієї адреси, і перезапустіть застосунок:
+
+```
+/ip/dhcp-server/lease/add address=<caddy-address> server=<dhcp-server> \
+    mac-address=[/interface/veth/get veth-app-caddy-radius mac-address]
+/app/set caddy-radius disabled=yes
+/app/set caddy-radius disabled=no
+```
+
+Не задавайте статичну адресу на veth застосунку: RouterOS залишає адресу від DHCP.
+Якщо контейнер відповідає всередині LAN, але не з роутера й не з інших VLAN, перевірте
+`add-arp` у DHCP-сервера: з `add-arp=yes` роутер запам'ятовує для нього хибний MAC.
+
 Застосунок, встановлений раніше, стоїть за NAT; у LAN його переводить `/app/set caddy-radius network=lan`.
 
 ## User Manager

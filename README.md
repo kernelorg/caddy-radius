@@ -39,6 +39,20 @@ DHCP server (`/app/print detail`, `ip-address`) and serves files from its `site`
 on port 80. Make the DHCP lease static, because User Manager identifies Caddy by that
 address. Edit the Caddyfile in the app configuration (`caddyfile`) for anything else.
 
+To choose the address, reserve it by the veth `mac-address` (not `container-mac-address`),
+after removing any other lease for that address, and restart the app:
+
+```
+/ip/dhcp-server/lease/add address=<caddy-address> server=<dhcp-server> \
+    mac-address=[/interface/veth/get veth-app-caddy-radius mac-address]
+/app/set caddy-radius disabled=yes
+/app/set caddy-radius disabled=no
+```
+
+Do not set a static address on the veth of the app: RouterOS keeps the one from DHCP.
+If the container answers inside the LAN but not from the router or other VLANs, check
+`add-arp` of the DHCP server: with `add-arp=yes` the router stores the wrong MAC for it.
+
 An app installed earlier runs behind NAT; move it to the LAN with `/app/set caddy-radius network=lan`.
 
 ## User Manager

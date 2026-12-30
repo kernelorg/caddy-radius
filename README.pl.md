@@ -38,6 +38,20 @@ sieci LAN (`/app/print detail`, pole `ip-address`) i udostępnia pliki z wolumen
 na porcie 80. Ustaw dzierżawę DHCP jako statyczną, bo User Manager rozpoznaje Caddy po
 tym adresie. Do wszystkiego innego edytuj Caddyfile w konfiguracji aplikacji (`caddyfile`).
 
+Aby wybrać adres, zarezerwuj go dla `mac-address` interfejsu veth (nie dla
+`container-mac-address`), usuwając inne dzierżawy tego adresu, i uruchom aplikację ponownie:
+
+```
+/ip/dhcp-server/lease/add address=<caddy-address> server=<dhcp-server> \
+    mac-address=[/interface/veth/get veth-app-caddy-radius mac-address]
+/app/set caddy-radius disabled=yes
+/app/set caddy-radius disabled=no
+```
+
+Nie ustawiaj statycznego adresu na veth aplikacji: RouterOS zachowuje adres z DHCP.
+Jeśli kontener odpowiada w sieci LAN, ale nie z routera ani z innych VLAN-ów, sprawdź
+`add-arp` serwera DHCP: przy `add-arp=yes` router zapamiętuje dla niego błędny MAC.
+
 Aplikacja zainstalowana wcześniej działa za NAT; do LAN przenosi ją `/app/set caddy-radius network=lan`.
 
 ## User Manager
