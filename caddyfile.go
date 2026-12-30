@@ -20,6 +20,10 @@ func init() {
 //	radius_auth [<matcher>] {
 //		server            <host:port>...
 //		secret            <secret>
+//		protocol          udp|radsec
+//		tls_ca            <file>
+//		tls_cert          <cert-file> <key-file>
+//		tls_server_name   <name>
 //		nas_identifier    <id>
 //		require_filter_id <value>
 //		user              <name> <bcrypt-hash>
@@ -44,7 +48,7 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 			}
 			a.Servers = append(a.Servers, args...)
 			continue
-		case "user", "max_failures":
+		case "user", "max_failures", "tls_cert":
 			want = 2
 		}
 		if len(args) != want || args[0] == "" {
@@ -53,6 +57,14 @@ func parseCaddyfile(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error)
 		switch key {
 		case "secret":
 			a.Secret = args[0]
+		case "protocol":
+			a.Protocol = args[0]
+		case "tls_ca":
+			a.TLSCA = args[0]
+		case "tls_cert":
+			a.TLSCert, a.TLSKey = args[0], args[1]
+		case "tls_server_name":
+			a.TLSServerName = args[0]
 		case "nas_identifier":
 			a.NASIdentifier = args[0]
 		case "require_filter_id":

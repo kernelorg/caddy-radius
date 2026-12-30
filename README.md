@@ -19,8 +19,8 @@ versions are built automatically.
 - Requests carry `Message-Authenticator`; if the reply has one, it is verified.
 - After too many failures a client address is refused for a while.
 
-HTTP Basic and RADIUS PAP do not protect passwords in transit: use HTTPS or a
-trusted network.
+HTTP Basic and RADIUS PAP do not protect passwords in transit: use HTTPS
+and [RadSec](#radsec), or a trusted network.
 
 ## Install from the app store (RouterOS 7.22+)
 
@@ -103,6 +103,10 @@ your own, mount a directory with it at `/etc/caddy`:
 | `secret <secret>` | required | shared secret |
 | `require_filter_id <value>` | — | `Filter-Id` the user must have; without the option any accepted user gets in |
 | `user <name> <bcrypt>` | — | local user, the hash is printed by `caddy hash-password`; may be repeated |
+| `protocol udp\|radsec` | `udp` | transport, see [RadSec](#radsec) |
+| `tls_ca <file>` | — | radsec: CA of the server certificate (PEM); without it, the system roots |
+| `tls_cert <cert> <key>` | — | radsec: client certificate and key (PEM), if the server requires them |
+| `tls_server_name <name>` | — | radsec: name expected in the server certificate instead of the `server` host |
 | `nas_identifier <id>` | `caddy` | `NAS-Identifier` attribute |
 | `cache <duration>\|off` | `1m` | how long a successful login is remembered; a disabled account keeps working for that long |
 | `max_failures <count> <window>` | `10 1m` | failed logins from one address before it is refused |
@@ -112,6 +116,30 @@ your own, mount a directory with it at `/etc/caddy`:
 `{file./path}` (the file must not end with a newline).
 
 If RADIUS does not answer, RADIUS users are refused and local users still get in.
+
+## RadSec
+
+RADIUS over TLS (RFC 6614), TCP port 2083. The login and password travel to the RADIUS
+server encrypted. `secret` is not needed: with RadSec it is always `radsec`.
+
+```
+radius_auth {
+	server            192.168.88.1:2083
+	protocol          radsec
+	tls_ca            /data/radius-ca.pem
+	require_filter_id web
+}
+```
+
+On the User Manager side, instead of the `router` line above:
+
+```
+/user-manager/set radsec-certificate=<certificate>
+/user-manager/router/add name=caddy address=<caddy-address> protocol=radsec shared-secret=radsec
+```
+
+The server certificate must contain the address from `server`, or set `tls_server_name`.
+The firewall must accept TCP 2083 from the container.
 
 ## Other builds
 

@@ -19,7 +19,7 @@ ghcr.io/kernelorg/caddy-radius:latest
 - Після багатьох помилок адреса клієнта на певний час блокується.
 
 HTTP Basic і RADIUS PAP не захищають пароль під час передавання: використовуйте HTTPS
-або довірену мережу.
+і [RadSec](#radsec) або довірену мережу.
 
 ## Встановлення з магазину застосунків (RouterOS 7.22+)
 
@@ -102,6 +102,10 @@ UDP 1812 від контейнера в ланцюжку `input`.
 | `secret <secret>` | обов'язковий | спільний секрет |
 | `require_filter_id <value>` | — | який `Filter-Id` має бути в користувача; без параметра увійде кожен, кого прийняв RADIUS |
 | `user <name> <bcrypt>` | — | локальний користувач, хеш видає `caddy hash-password`; можна повторювати |
+| `protocol udp\|radsec` | `udp` | транспорт, див. [RadSec](#radsec) |
+| `tls_ca <file>` | — | radsec: CA сертифіката сервера (PEM); без параметра беруться системні |
+| `tls_cert <cert> <key>` | — | radsec: сертифікат і ключ клієнта (PEM), якщо їх вимагає сервер |
+| `tls_server_name <name>` | — | radsec: ім'я, яке має бути в сертифікаті сервера, замість адреси з `server` |
 | `nas_identifier <id>` | `caddy` | атрибут `NAS-Identifier` |
 | `cache <duration>\|off` | `1m` | скільки пам'ятати вдалий вхід; стільки ж працюватиме вимкнений обліковий запис |
 | `max_failures <count> <window>` | `10 1m` | кількість помилок з однієї адреси до блокування та вікно |
@@ -111,6 +115,30 @@ UDP 1812 від контейнера в ланцюжку `input`.
 `{file./шлях}` (файл не має закінчуватися переведенням рядка).
 
 Якщо RADIUS не відповідає, його користувачі отримують відмову, а локальні входять.
+
+## RadSec
+
+RADIUS поверх TLS (RFC 6614), порт TCP 2083. Логін і пароль ідуть до сервера RADIUS
+зашифрованими. `secret` не потрібен: у RadSec він завжди `radsec`.
+
+```
+radius_auth {
+	server            192.168.88.1:2083
+	protocol          radsec
+	tls_ca            /data/radius-ca.pem
+	require_filter_id web
+}
+```
+
+У User Manager замість рядка `router` вище:
+
+```
+/user-manager/set radsec-certificate=<certificate>
+/user-manager/router/add name=caddy address=<caddy-address> protocol=radsec shared-secret=radsec
+```
+
+У сертифікаті сервера має бути адреса з `server`, інакше задайте `tls_server_name`.
+Firewall має приймати TCP 2083 від контейнера.
 
 ## Інші збірки
 

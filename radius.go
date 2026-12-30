@@ -16,7 +16,11 @@ import (
 
 // request builds an Access-Request signed with Message-Authenticator.
 func (a *Auth) request(name, pass string) (*radius.Packet, error) {
-	p := radius.New(radius.CodeAccessRequest, []byte(a.Secret))
+	secret := a.Secret
+	if a.radsec != nil {
+		secret = radsecSecret
+	}
+	p := radius.New(radius.CodeAccessRequest, []byte(secret))
 	if err := rfc2865.UserName_SetString(p, name); err != nil {
 		return nil, err
 	}
@@ -63,7 +67,12 @@ func (a *Auth) radiusCheck(ctx context.Context, name, pass string) (bool, error)
 	var last error
 	for _, server := range a.Servers {
 		sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		reply, err := client.Exchange(sctx, p, server)
+		var reply *radius.Packet
+		if c := a.radsec[server]; c != nil {
+			reply, err = c.exchange(sctx, p)
+		} else {
+			reply, err = client.Exchange(sctx, p, server)
+		}
 		cancel()
 		if err != nil {
 			last = fmt.Errorf("%s: %w", server, err)

@@ -31,8 +31,17 @@ type Auth struct {
 	// RADIUS servers (host:port), tried in order until one answers.
 	// Placeholders are expanded here, in Secret and in RequireFilterID.
 	Servers []string `json:"servers"`
-	// Shared secret, usually {env.X} or {file./path}.
-	Secret string `json:"secret"`
+	// Shared secret, usually {env.X} or {file./path}. Not used with radsec.
+	Secret string `json:"secret,omitempty"`
+	// "udp" (default) or "radsec" (RADIUS over TLS, RFC 6614).
+	Protocol string `json:"protocol,omitempty"`
+	// radsec: CA bundle (PEM) of the server; empty means the system roots.
+	TLSCA string `json:"tls_ca,omitempty"`
+	// radsec: client certificate and key (PEM).
+	TLSCert string `json:"tls_cert,omitempty"`
+	TLSKey  string `json:"tls_key,omitempty"`
+	// radsec: name expected in the server certificate. Default: the server host.
+	TLSServerName string `json:"tls_server_name,omitempty"`
 	// NAS-Identifier attribute. Default "caddy".
 	NASIdentifier string `json:"nas_identifier,omitempty"`
 	// If set, Access-Accept must carry a Filter-Id with exactly this value.
@@ -55,6 +64,7 @@ type Auth struct {
 // state is behind a pointer so that Auth itself can be copied and marshalled.
 type state struct {
 	key      []byte
+	radsec   map[string]*radsecConn // nil with udp
 	mu       sync.Mutex
 	cache    map[[sha256.Size]byte]time.Time
 	failures map[string]failure
@@ -106,8 +116,26 @@ func (a *Auth) setup() error {
 			return fmt.Errorf("server %q: %w", s, err)
 		}
 	}
-	if a.Secret == "" {
-		return errors.New("RADIUS secret is empty")
+	var conns map[string]*radsecConn
+	switch a.Protocol {
+	case "", "udp":
+		if a.TLSCA != "" || a.TLSCert != "" || a.TLSKey != "" || a.TLSServerName != "" {
+			return errors.New("tls options need protocol radsec")
+		}
+		if a.Secret == "" {
+			return errors.New("RADIUS secret is empty")
+		}
+	case "radsec":
+		conns = make(map[string]*radsecConn)
+		for _, s := range a.Servers {
+			cfg, err := a.tlsConfig(s)
+			if err != nil {
+				return fmt.Errorf("radsec: %w", err)
+			}
+			conns[s] = &radsecConn{addr: s, tls: cfg}
+		}
+	default:
+		return fmt.Errorf("unknown protocol %q, expected udp or radsec", a.Protocol)
 	}
 	for name, hash := range a.Users {
 		if _, err := bcrypt.Cost([]byte(hash)); err != nil {
@@ -129,12 +157,22 @@ func (a *Auth) setup() error {
 	if a.FailureWindow <= 0 {
 		a.FailureWindow = caddy.Duration(time.Minute)
 	}
-	a.state = &state{key: make([]byte, 32)}
+	a.state = &state{key: make([]byte, 32), radsec: conns}
 	if _, err := rand.Read(a.key); err != nil {
 		return err
 	}
 	a.cache = make(map[[sha256.Size]byte]time.Time)
 	a.failures = make(map[string]failure)
+	return nil
+}
+
+// Cleanup closes the RadSec connections when the config is unloaded.
+func (a *Auth) Cleanup() error {
+	if a.state != nil {
+		for _, c := range a.radsec {
+			c.close()
+		}
+	}
 	return nil
 }
 
@@ -233,5 +271,6 @@ func (a *Auth) fail(ip string) {
 
 var (
 	_ caddy.Provisioner       = (*Auth)(nil)
+	_ caddy.CleanerUpper      = (*Auth)(nil)
 	_ caddyauth.Authenticator = (*Auth)(nil)
 )

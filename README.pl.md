@@ -18,8 +18,8 @@ nowe wersje są budowane automatycznie.
 - Żądania zawierają `Message-Authenticator`; jeśli jest w odpowiedzi, jest sprawdzany.
 - Po wielu błędach adres klienta jest na pewien czas blokowany.
 
-HTTP Basic i RADIUS PAP nie chronią hasła podczas przesyłania: używaj HTTPS lub
-zaufanej sieci.
+HTTP Basic i RADIUS PAP nie chronią hasła podczas przesyłania: używaj HTTPS
+i [RadSec](#radsec) albo zaufanej sieci.
 
 ## Instalacja ze sklepu aplikacji (RouterOS 7.22+)
 
@@ -102,6 +102,10 @@ Aby użyć własnego, podłącz katalog z nim jako `/etc/caddy`:
 | `secret <secret>` | wymagana | wspólny sekret |
 | `require_filter_id <value>` | — | jaki `Filter-Id` musi mieć użytkownik; bez tej opcji wejdzie każdy, kogo przyjmie RADIUS |
 | `user <name> <bcrypt>` | — | użytkownik lokalny, skrót wypisuje `caddy hash-password`; można powtarzać |
+| `protocol udp\|radsec` | `udp` | transport, zob. [RadSec](#radsec) |
+| `tls_ca <file>` | — | radsec: CA certyfikatu serwera (PEM); bez tej opcji używane są systemowe |
+| `tls_cert <cert> <key>` | — | radsec: certyfikat i klucz klienta (PEM), jeśli wymaga ich serwer |
+| `tls_server_name <name>` | — | radsec: nazwa oczekiwana w certyfikacie serwera zamiast adresu z `server` |
 | `nas_identifier <id>` | `caddy` | atrybut `NAS-Identifier` |
 | `cache <duration>\|off` | `1m` | jak długo pamiętać udane logowanie; tak samo długo działa wyłączone konto |
 | `max_failures <count> <window>` | `10 1m` | liczba błędów z jednego adresu do blokady i okno czasu |
@@ -111,6 +115,30 @@ W `server`, `secret` i `require_filter_id` działają podstawienia `{env.NAZWA}`
 `{file./ścieżka}` (plik nie może kończyć się znakiem nowego wiersza).
 
 Jeśli RADIUS nie odpowiada, jego użytkownicy dostają odmowę, a lokalni wchodzą.
+
+## RadSec
+
+RADIUS przez TLS (RFC 6614), port TCP 2083. Login i hasło trafiają do serwera RADIUS
+zaszyfrowane. `secret` nie jest potrzebny: w RadSec to zawsze `radsec`.
+
+```
+radius_auth {
+	server            192.168.88.1:2083
+	protocol          radsec
+	tls_ca            /data/radius-ca.pem
+	require_filter_id web
+}
+```
+
+W User Managerze zamiast wiersza `router` powyżej:
+
+```
+/user-manager/set radsec-certificate=<certificate>
+/user-manager/router/add name=caddy address=<caddy-address> protocol=radsec shared-secret=radsec
+```
+
+Certyfikat serwera musi zawierać adres z `server`, w przeciwnym razie ustaw
+`tls_server_name`. Firewall musi przyjmować TCP 2083 od kontenera.
 
 ## Inne kompilacje
 
