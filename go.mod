@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/caddyserver/caddy/v2 v2.11.9
+	github.com/mholt/caddy-webdav v0.0.0-20260127042217-fa2f366b0d75
 	go.uber.org/zap v1.28.0
 	golang.org/x/crypto v0.57.0
 	layeh.com/radius v0.0.0-20231213012653-1006025d24f8

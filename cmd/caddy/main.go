@@ -1,4 +1,4 @@
-// Command caddy is stock Caddy plus the radius_auth directive.
+// Command caddy is stock Caddy plus the radius_auth and webdav directives.
 package main
 
 import (
@@ -6,6 +6,7 @@ import (
 
 	_ "github.com/caddyserver/caddy/v2/modules/standard"
 	_ "github.com/kernelorg/caddy-radius"
+	_ "github.com/mholt/caddy-webdav"
 )
 
 func main() {
